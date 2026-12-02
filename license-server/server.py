@@ -434,6 +434,10 @@ button.danger {{ background: #b42318; }}
 button.ghost, a.ghost {{ background: #fff; color: #1f2933; border: 1px solid #cbd2d9; }}
 pre, .mono {{ font-family: ui-monospace, Consolas, monospace; }}
 pre {{ background: #f8fafc; border-radius: 8px; padding: 12px; overflow: auto; white-space: pre-wrap; word-break: break-all; }}
+.cmd {{ display: flex; gap: 8px; align-items: center; background: #f8fafc; border-radius: 8px; padding: 8px 8px 8px 12px; }}
+.cmd pre {{ margin: 0; flex: 1; background: transparent; padding: 4px 0; }}
+.cmd button {{ flex: none; min-height: 40px; }}
+.table-wrap {{ overflow-x: auto; }}
 table {{ width: 100%; border-collapse: collapse; }}
 th, td {{ text-align: left; padding: 8px 6px; border-bottom: 1px solid #e4e7eb; vertical-align: top; font-size: 14px; }}
 .muted {{ color: #52606d; font-size: 13px; }}
@@ -445,7 +449,24 @@ th, td {{ text-align: left; padding: 8px 6px; border-bottom: 1px solid #e4e7eb; 
 .actions button {{ padding: 4px 8px; font-size: 13px; }}
 .logout {{ margin: 0; }}
 code {{ font-family: ui-monospace, Consolas, monospace; }}
-@media (max-width: 720px) {{ .grid {{ grid-template-columns: 1fr; }} }}
+@media (max-width: 720px) {{
+  .wrap {{ padding: 16px 12px 48px; }}
+  .card {{ padding: 14px; }}
+  .grid {{ grid-template-columns: 1fr; }}
+  .grid button, .login-card button {{ width: 100%; min-height: 44px; }}
+  input {{ font-size: 16px; padding: 10px 12px; }}
+  .cmd {{ flex-direction: column; align-items: stretch; padding: 10px; }}
+  .cmd button {{ width: 100%; min-height: 44px; }}
+  .table-wrap {{ overflow: visible; }}
+  table.codes thead {{ display: none; }}
+  table.codes, table.codes tbody, table.codes tr, table.codes td {{ display: block; width: auto; }}
+  table.codes tr {{ border: 1px solid #e4e7eb; border-radius: 10px; margin: 0 0 12px; padding: 8px 12px 10px; }}
+  table.codes td {{ border: 0; display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; padding: 7px 0; text-align: right; }}
+  table.codes td::before {{ content: attr(data-label); color: #52606d; flex: none; text-align: left; }}
+  table.codes td.act {{ display: block; text-align: left; padding-top: 8px; }}
+  table.codes td.act::before {{ content: none; }}
+  .actions button {{ min-height: 40px; padding: 8px 12px; }}
+}}
 </style>
 </head>
 <body>
@@ -495,7 +516,7 @@ code {{ font-family: ui-monospace, Consolas, monospace; }}
             flash = self.take_flash(sess)
             body = f"""
 {flash}
-<div class="card">
+<div class="card login-card">
 <p class="muted">登录后可以签发、停用和查看授权码。</p>
 <form method="post" action="/login">
 <input type="hidden" name="csrf" value="{esc(sess["csrf"])}">
@@ -545,13 +566,13 @@ code {{ font-family: ui-monospace, Consolas, monospace; }}
                 toggle_class = "ghost"
             rows.append(
                 "<tr>"
-                f"<td class='mono'>{esc(code)}</td>"
-                f"<td>{esc(rec.get('note') or '—')}</td>"
-                f"<td>{esc(expires)}</td>"
-                f"<td>{int(rec.get('used', 0))}/{int(rec.get('max_uses', 1))}</td>"
-                f"<td>{esc(state)}</td>"
-                f"<td>{last}</td>"
-                "<td><div class='actions'>"
+                f"<td class='mono' data-label='授权码'>{esc(code)}</td>"
+                f"<td data-label='备注'>{esc(rec.get('note') or '—')}</td>"
+                f"<td data-label='到期'>{esc(expires)}</td>"
+                f"<td data-label='已用'>{int(rec.get('used', 0))}/{int(rec.get('max_uses', 1))}</td>"
+                f"<td data-label='状态'>{esc(state)}</td>"
+                f"<td data-label='最近安装'>{last}</td>"
+                "<td class='act' data-label=''><div class='actions'>"
                 f"<form method='post' action='/codes/{toggle}'>"
                 f"<input type='hidden' name='csrf' value='{esc(sess['csrf'])}'>"
                 f"<input type='hidden' name='code' value='{esc(code)}'>"
@@ -569,9 +590,9 @@ code {{ font-family: ui-monospace, Consolas, monospace; }}
         table = (
             "<p class='muted'>还没有授权码。</p>"
             if not rows
-            else "<table><thead><tr><th>授权码</th><th>备注</th><th>到期</th><th>已用</th><th>状态</th><th>最近安装</th><th></th></tr></thead><tbody>"
+            else "<div class='table-wrap'><table class='codes'><thead><tr><th>授权码</th><th>备注</th><th>到期</th><th>已用</th><th>状态</th><th>最近安装</th><th></th></tr></thead><tbody>"
             + "".join(rows)
-            + "</tbody></table>"
+            + "</tbody></table></div>"
         )
         command = f'bash -c "$(curl -fsSL {PUBLIC_BASE_URL}/install.sh)"'
         flash = self.take_flash(sess)
@@ -580,7 +601,36 @@ code {{ font-family: ui-monospace, Consolas, monospace; }}
 <div class="card">
 <h2>客户安装命令</h2>
 <p class="muted">把下面这条命令和授权码一起发给对方。对方需要 root。命令会先问授权码，通过后才开始安装。</p>
-<pre>{esc(command)}</pre>
+<div class="cmd">
+<pre id="install-cmd">{esc(command)}</pre>
+<button type="button" class="ghost" id="copy-cmd">复制</button>
+</div>
+<script>
+document.getElementById("copy-cmd").addEventListener("click", function () {{
+  var btn = this;
+  var text = document.getElementById("install-cmd").innerText.trim();
+  function done() {{
+    btn.textContent = "已复制";
+    setTimeout(function () {{ btn.textContent = "复制"; }}, 1500);
+  }}
+  if (navigator.clipboard && navigator.clipboard.writeText) {{
+    navigator.clipboard.writeText(text).then(done).catch(function () {{
+      fallback();
+    }});
+    return;
+  }}
+  fallback();
+  function fallback() {{
+    var area = document.createElement("textarea");
+    area.value = text;
+    document.body.appendChild(area);
+    area.select();
+    document.execCommand("copy");
+    area.remove();
+    done();
+  }}
+}});
+</script>
 </div>
 <div class="card">
 <h2>签发授权码</h2>
