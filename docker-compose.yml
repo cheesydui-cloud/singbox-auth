@@ -1,0 +1,23 @@
+# 在线授权服务
+# 1. cp .env.example .env  并写上 ADMIN_PASSWORD、PUBLIC_BASE_URL
+# 2. docker compose up -d --build
+# 3. 用反向代理把 https://你的域名 转到本机 8787
+# 4. 打开 PUBLIC_BASE_URL 登录，签发授权码
+
+services:
+  license:
+    build:
+      context: .
+      dockerfile: license-server/Dockerfile
+    restart: unless-stopped
+    ports:
+      - "8787:8787"
+    env_file:
+      - .env
+    environment:
+      DATA_PATH: /data/store.json
+      SCRIPT_PATH: /app/installer/install-singbox-yyds.sh
+      INSTALL_SH_PATH: /app/install.sh
+      PORT: "8787"
+    volumes:
+      - ./data:/data

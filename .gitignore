@@ -1,0 +1,5 @@
+.env
+data/
+license-server/data/
+__pycache__/
+*.pyc
