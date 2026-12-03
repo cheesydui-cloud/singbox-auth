@@ -4,10 +4,102 @@
 set -euo pipefail
 
 # -----------------------
-# 彩色输出函数
-info() { echo -e "\033[1;34m[INFO]\033[0m $*"; }
-warn() { echo -e "\033[1;33m[WARN]\033[0m $*"; }
-err()  { echo -e "\033[1;31m[ERR]\033[0m $*" >&2; }
+# 彩色输出。不是终端时只打纯文本，避免把日志刷乱。
+ui_tty() {
+    [ -t 1 ] && [ "${TERM:-}" != "dumb" ]
+}
+
+ui_show_cursor() {
+    printf '\033[?25h' >/dev/tty 2>/dev/null || printf '\033[?25h'
+}
+trap ui_show_cursor EXIT
+
+ui_palette() {
+    case $(( $1 % 6 )) in
+        0) printf 196;;
+        1) printf 208;;
+        2) printf 226;;
+        3) printf 46;;
+        4) printf 51;;
+        *) printf 201;;
+    esac
+}
+
+info() {
+    if ui_tty; then
+        echo -e "\033[1;38;5;45m  >\033[0;38;5;195m $*\033[0m"
+    else
+        echo "[INFO] $*"
+    fi
+}
+warn() {
+    if ui_tty; then
+        echo -e "\033[1;38;5;214m  !\033[0;38;5;222m $*\033[0m"
+    else
+        echo "[WARN] $*"
+    fi
+}
+err() {
+    if ui_tty; then
+        echo -e "\033[1;38;5;196m  x\033[0m $*" >&2
+    else
+        echo "[ERR] $*" >&2
+    fi
+}
+
+phase() {
+    local title=$1 i c
+    echo
+    if ! ui_tty; then
+        echo "== $title =="
+        return
+    fi
+    printf '\033[?25l'
+    printf '  '
+    for ((i = 0; i < 36; i++)); do
+        c=$(ui_palette "$i")
+        printf '\033[38;5;%sm=\033[0m' "$c"
+        sleep 0.012
+    done
+    printf '\n  \033[1;38;5;51m%s\033[0m\n' "$title"
+    ui_show_cursor
+}
+
+ui_finale() {
+    local frame i c
+    if ! ui_tty; then
+        echo "Sing-box 部署完成"
+        return
+    fi
+    echo
+    printf '\033[?25l'
+    for frame in 0 1 2 3 4 5 6 7 8; do
+        [ "$frame" -gt 0 ] && printf '\033[3A'
+        printf '\033[K  '
+        for ((i = 0; i < 42; i++)); do
+            c=$(ui_palette $((i + frame)))
+            if (( (i + frame) % 4 == 0 )); then
+                printf '\033[1;38;5;%sm*\033[0m' "$c"
+            else
+                printf '\033[38;5;%sm-\033[0m' "$c"
+            fi
+        done
+        printf '\n\033[K     \033[1m'
+        c=$(ui_palette "$frame")
+        printf '\033[38;5;%sm部署完成\033[0m' "$c"
+        printf '   '
+        c=$(ui_palette $((frame + 3)))
+        printf '\033[38;5;%sm链接在下面\033[0m\n\033[K  ' "$c"
+        for ((i = 0; i < 42; i++)); do
+            c=$(ui_palette $((i + frame + 2)))
+            printf '\033[38;5;%sm=\033[0m' "$c"
+        done
+        printf '\n'
+        sleep 0.06
+    done
+    ui_show_cursor
+    echo
+}
 
 # -----------------------
 # 在线授权：没有本次安装令牌，或授权服务器拒绝，就停止安装
@@ -104,6 +196,7 @@ check_root
 
 require_install_authorization
 
+phase "准备系统"
 detect_os
 info "检测到系统: $OS (${OS_ID:-unknown})"
 
@@ -173,7 +266,13 @@ rand_uuid() {
 
 # -----------------------
 # 配置节点名称后缀
-echo "请输入节点名称(留空则默认议名):"
+phase "填写节点"
+if ui_tty; then
+    printf '\033[1;38;5;51m  请输入节点名称\033[0m \033[2m留空则使用协议名\033[0m\n'
+    printf '\033[1;38;5;201m  > \033[0m'
+else
+    echo "请输入节点名称(留空则默认议名):"
+fi
 read -r user_name
 if [[ -n "$user_name" ]]; then
     suffix="-${user_name}"
@@ -185,14 +284,24 @@ fi
 # -----------------------
 # 选择要部署的协议
 select_protocols() {
-    info "=== 选择要部署的协议 ==="
-    echo "1) Shadowsocks (SS)"
-    echo "2) Hysteria2 (HY2)"
-    echo "3) TUIC"
-    echo "4) VLESS Reality"
-    echo "5) AnyTLS Reality"
-    echo ""
-    echo "请输入要部署的协议编号(多个用空格分隔,如: 1 2 4):"
+    phase "选择协议"
+    if ui_tty; then
+        echo -e "  \033[38;5;45m1)\033[0m Shadowsocks"
+        echo -e "  \033[38;5;208m2)\033[0m Hysteria2"
+        echo -e "  \033[38;5;226m3)\033[0m TUIC"
+        echo -e "  \033[38;5;46m4)\033[0m VLESS Reality"
+        echo -e "  \033[38;5;201m5)\033[0m AnyTLS Reality"
+        echo
+        printf '\033[1;38;5;51m  输入编号，多个用空格分隔，例如 1 2 4\033[0m\n'
+        printf '\033[1;38;5;201m  > \033[0m'
+    else
+        echo "1) Shadowsocks (SS)"
+        echo "2) Hysteria2 (HY2)"
+        echo "3) TUIC"
+        echo "4) VLESS Reality"
+        echo "5) AnyTLS Reality"
+        echo "请输入要部署的协议编号(多个用空格分隔,如: 1 2 4):"
+    fi
     read -r protocol_input
     
     # 使用全局变量
@@ -452,6 +561,7 @@ install_singbox() {
     info "sing-box 安装成功: $INSTALLED_VERSION"
 }
 
+phase "安装 sing-box"
 install_singbox
 
 # -----------------------
@@ -773,6 +883,7 @@ CACHEEOF
 }
 
 # 调用配置生成
+phase "生成配置"
 create_config
 
 info "配置生成完成，准备设置服务..."
@@ -871,6 +982,7 @@ SYSTEMD
     info "服务配置完成: $SERVICE_PATH"
 }
 
+phase "启动服务"
 setup_service
 
 # -----------------------
@@ -952,10 +1064,7 @@ generate_uris() {
 
 # -----------------------
 # 最终输出
-echo ""
-echo "=========================================="
-info "🎉 Sing-box 部署完成!"
-echo "=========================================="
+ui_finale
 echo ""
 info "📋 配置信息:"
 $ENABLE_SS && echo "   SS 端口: $PORT_SS | 密码: $PSK_SS | 加密: $SS_METHOD"
